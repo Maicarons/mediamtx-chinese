@@ -1,0 +1,759 @@
+###############################################
+# 全局设置
+
+# 此部分中的设置在任何地方都适用。
+
+###############################################
+# 全局设置 -> 通用
+
+# 程序的详细程度；可用值为 "error"、"warn"、"info"、"debug"。
+logLevel: info
+# 日志消息的目标；可用值为 "stdout"、"file" 和 "syslog"。
+logDestinations: [stdout]
+# 如果 "file" 在 logDestinations 中，则这是将接收日志的文件。
+logFile: mediamtx.log
+# 如果 "syslog" 在 logDestinations 中，则使用此前缀记录日志。
+sysLogPrefix: mediamtx
+
+# 读取操作的超时时间。
+readTimeout: 10s
+# 写入操作的超时时间。
+writeTimeout: 10s
+# 传出数据包队列的大小。
+# 较高的值允许增加吞吐量，较低的值可以节省内存。
+writeQueueSize: 512
+# 传出UDP数据包的最大大小。
+# 可以减小此值以避免在网络UDP MTU较低时发生分片。
+udpMaxPayloadSize: 1472
+
+# 当客户端连接到服务器时运行的命令。
+# 当客户端从服务器断开连接时，该命令将通过SIGINT终止。
+# 可用的环境变量如下：
+# * MTX_CONN_TYPE: 连接类型
+# * MTX_CONN_ID: 连接ID
+# * RTSP_PORT: RTSP服务器端口
+runOnConnect:
+# 如果命令退出则重新启动。
+runOnConnectRestart: no
+# 当客户端从服务器断开连接时运行的命令。
+# 环境变量与runOnConnect相同。
+runOnDisconnect:
+
+###############################################
+# 全局设置 -> 身份验证
+
+# 身份验证方法。可用值为：
+# * internal: 用户存储在配置文件中
+# * http: 联系外部HTTP URL执行身份验证
+# * jwt: 外部身份服务器通过JWT提供身份验证
+authMethod: internal
+
+# 内部身份验证。
+# 用户列表。
+authInternalUsers:
+  # 默认的无特权用户。
+  # 用户名。'any' 表示任何用户，包括匿名用户。
+- user: any
+  # 密码。如果是 'any' 用户则不使用。
+  pass:
+  # 允许使用此用户的IP或网络列表。空列表表示任何IP。
+  ips: []
+  # 权限列表。
+  permissions:
+    # 可用操作包括：publish, read, playback, api, metrics, pprof。
+  - action: publish
+    # 路径可以设置为限制对特定路径的访问。
+    # 空路径表示任何路径。
+    # 可以使用波浪号作为前缀来使用正则表达式。
+    path:
+  - action: read
+    path:
+  - action: playback
+    path:
+
+  # 默认管理员。
+  # 如果IP是localhost，则允许在没有身份验证的情况下使用API、metrics和PPROF。
+- user: any
+  pass:
+  ips: ['127.0.0.1', '::1']
+  permissions:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+# 基于HTTP的身份验证。
+# 用于执行身份验证的URL。每当用户想要进行身份验证时，
+# 服务器使用POST方法调用此URL，并在请求体中包含：
+# {
+#   "user": "user",
+#   "password": "password",
+#   "token": "token",
+#   "ip": "ip",
+#   "action": "publish|read|playback|api|metrics|pprof",
+#   "path": "path",
+#   "protocol": "rtsp|rtmp|hls|webrtc|srt",
+#   "id": "id",
+#   "query": "query"
+# }
+# 如果响应码是20x，则接受身份验证，否则拒绝。
+authHTTPAddress:
+# 要从基于HTTP的身份验证中排除的操作。
+# 格式与用户权限相同。
+authHTTPExclude:
+- action: api
+- action: metrics
+- action: pprof
+
+# 基于JWT的身份验证。
+# 用户必须通过外部身份服务器登录并获取JWT。
+# 此JWT必须包含声明 "mediamtx_permissions" 以及权限，
+# 例如：
+# {
+#  "mediamtx_permissions": [
+#     {
+#       "action": "publish",
+#       "path": "somepath"
+#     }
+#   ]
+# }
+# 用户需要在Authorization头、密码或查询参数中传递JWT。
+# 这是用于拉取（一次）公钥的JWKS URL，该公钥允许验证JWT。
+authJWTJWKS:
+# 如果JWKS URL具有自签名或无效证书，
+# 您可以提供证书的指纹以进行验证。可以通过运行以下命令获取：
+# openssl s_client -connect jwt_jwks_domain:443 </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
+# openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+authJWTJWKSFingerprint:
+# 包含权限的声明名称。
+authJWTClaimKey: mediamtx_permissions
+# 要从基于JWT的身份验证中排除的操作。
+# 格式与用户权限相同。
+authJWTExclude: []
+# 允许通过HTTP请求的查询参数传递JWT（即?jwt=JWT）。
+# 这是一个安全风险。
+authJWTInHTTPQuery: true
+
+###############################################
+# 全局设置 -> 控制API
+
+# 启用通过控制API控制服务器。
+api: no
+# 控制API监听器的地址。
+apiAddress: :9997
+# 在控制API服务器上启用TLS/HTTPS。
+apiEncryption: no
+# 服务器密钥的路径。仅在加密为yes时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+apiServerKey: server.key
+# 服务器证书的路径。
+apiServerCert: server.crt
+# 在每个HTTP响应中提供的Access-Control-Allow-Origin头的值。
+apiAllowOrigin: '*'
+# 位于HTTP服务器之前的代理的IP或CIDR列表。
+# 如果服务器收到来自这些条目之一的请求，则日志中的IP
+# 将从X-Forwarded-For头中获取。
+apiTrustedProxies: []
+
+###############################################
+# 全局设置 -> 指标
+
+# 启用与Prometheus兼容的指标。
+metrics: no
+# 指标HTTP监听器的地址。
+metricsAddress: :9998
+# 在指标服务器上启用TLS/HTTPS。
+metricsEncryption: no
+# 服务器密钥的路径。仅在加密为yes时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+metricsServerKey: server.key
+# 服务器证书的路径。
+metricsServerCert: server.crt
+# 在每个HTTP响应中提供的Access-Control-Allow-Origin头的值。
+metricsAllowOrigin: '*'
+# 位于HTTP服务器之前的代理的IP或CIDR列表。
+# 如果服务器收到来自这些条目之一的请求，则日志中的IP
+# 将从X-Forwarded-For头中获取。
+metricsTrustedProxies: []
+
+###############################################
+# 全局设置 -> PPROF
+
+# 启用与pprof兼容的端点以监控性能。
+pprof: no
+# pprof监听器的地址。
+pprofAddress: :9999
+# 在pprof服务器上启用TLS/HTTPS。
+pprofEncryption: no
+# 服务器密钥的路径。仅在加密为yes时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+pprofServerKey: server.key
+# 服务器证书的路径。
+pprofServerCert: server.crt
+# 在每个HTTP响应中提供的Access-Control-Allow-Origin头的值。
+pprofAllowOrigin: '*'
+# 位于HTTP服务器之前的代理的IP或CIDR列表。
+# 如果服务器收到来自这些条目之一的请求，则日志中的IP
+# 将从X-Forwarded-For头中获取。
+pprofTrustedProxies: []
+
+###############################################
+# 全局设置 -> 回放服务器
+
+# 启用从回放服务器下载录像。
+playback: no
+# 回放服务器监听器的地址。
+playbackAddress: :9996
+# 在回放服务器上启用TLS/HTTPS。
+playbackEncryption: no
+# 服务器密钥的路径。仅在加密为yes时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+playbackServerKey: server.key
+# 服务器证书的路径。
+playbackServerCert: server.crt
+# 在每个HTTP响应中提供的Access-Control-Allow-Origin头的值。
+playbackAllowOrigin: '*'
+# 位于HTTP服务器之前的代理的IP或CIDR列表。
+# 如果服务器收到来自这些条目之一的请求，则日志中的IP
+# 将从X-Forwarded-For头中获取。
+playbackTrustedProxies: []
+
+###############################################
+# 全局设置 -> RTSP服务器
+
+# 启用使用RTSP协议发布和读取流。
+rtsp: yes
+# 启用的RTSP传输协议列表。
+# UDP性能最高，但在服务器和客户端之间存在NAT/防火墙时不工作。
+# UDP多播允许在所有客户端都在同一局域网时节省带宽。
+# TCP是最通用的。
+# 握手始终使用TCP执行。
+rtspTransports: [udp, multicast, tcp]
+# 使用安全协议变体（RTSPS、TLS、SRTP）。
+# 可用值为 "no"、"strict"、"optional"。
+rtspEncryption: "no"
+# TCP/RTSP监听器的地址。仅在加密为 "no" 或 "optional" 时需要。
+rtspAddress: :8554
+# TCP/TLS/RTSPS监听器的地址。仅在加密为 "strict" 或 "optional" 时需要。
+rtspsAddress: :8322
+# UDP/RTP监听器的地址。仅在 rtspTransports 中包含 "udp" 时需要。
+rtpAddress: :8000
+# UDP/RTCP监听器的地址。仅在 rtspTransports 中包含 "udp" 时需要。
+rtcpAddress: :8001
+# 所有UDP多播监听器的IP范围。仅在 rtspTransports 中包含 "multicast" 时需要。
+multicastIPRange: 224.1.0.0/16
+# 所有UDP多播/RTP监听器的端口。仅在 rtspTransports 中包含 "multicast" 时需要。
+multicastRTPPort: 8002
+# 所有UDP多播/RTCP监听器的端口。仅在 rtspTransports 中包含 "multicast" 时需要。
+multicastRTCPPort: 8003
+# UDP/SRTP监听器的地址。仅在 rtspTransports 中包含 "udp" 且启用加密时需要。
+srtpAddress: :8004
+# UDP/SRTCP监听器的地址。仅在 rtspTransports 中包含 "udp" 且启用加密时需要。
+srtcpAddress: :8005
+# 所有UDP多播/SRTP监听器的端口。仅在 rtspTransports 中包含 "multicast" 且启用加密时需要。
+multicastSRTPPort: 8006
+# 所有UDP多播/SRTCP监听器的端口。仅在 rtspTransports 中包含 "multicast" 且启用加密时需要。
+multicastSRTCPPort: 8007
+# 服务器密钥的路径。仅在加密为 "strict" 或 "optional" 时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+rtspServerKey: server.key
+# 服务器证书的路径。仅在加密为 "strict" 或 "optional" 时需要。
+rtspServerCert: server.crt
+# 身份验证方法。可用的是 "basic" 和 "digest"。
+# "digest" 不提供任何额外的安全性，仅用于兼容性。
+rtspAuthMethods: [basic]
+# RTSP服务器的UDP缓冲区大小。
+# 可以增加此值以缓解数据包丢失。
+# 默认为操作系统的默认值。
+rtspUDPReadBufferSize: 0
+
+###############################################
+# 全局设置 -> RTMP服务器
+
+# 启用使用RTMP协议发布和读取流。
+rtmp: yes
+# RTMP监听器的地址。仅在加密为 "no" 或 "optional" 时需要。
+rtmpAddress: :1935
+# 使用TLS（RTMPS）加密连接。
+# 可用值为 "no"、"strict"、"optional"。
+rtmpEncryption: "no"
+# RTMPS监听器的地址。仅在加密为 "strict" 或 "optional" 时需要。
+rtmpsAddress: :1936
+# 服务器密钥的路径。仅在加密为 "strict" 或 "optional" 时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+rtmpServerKey: server.key
+# 服务器证书的路径。仅在加密为 "strict" 或 "optional" 时需要。
+rtmpServerCert: server.crt
+
+###############################################
+# 全局设置 -> HLS服务器
+
+# 启用使用HLS协议读取流。
+hls: yes
+# HLS监听器的地址。
+hlsAddress: :8888
+# 在HLS服务器上启用TLS/HTTPS。
+# 低延迟HLS需要此功能。
+hlsEncryption: no
+# 服务器密钥的路径。仅在加密为yes时需要。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+hlsServerKey: server.key
+# 服务器证书的路径。
+hlsServerCert: server.crt
+# 在每个HTTP响应中提供的Access-Control-Allow-Origin头的值。
+# 这允许从外部网站播放HLS流。
+hlsAllowOrigin: '*'
+# 位于HLS服务器之前的代理的IP或CIDR列表。
+# 如果服务器收到来自这些条目之一的请求，则日志中的IP
+# 将从X-Forwarded-For头中获取。
+hlsTrustedProxies: []
+# 默认情况下，仅在用户请求时才生成HLS。
+# 此选项允许始终生成，避免请求和生成之间的延迟。
+hlsAlwaysRemux: no
+# 要使用的HLS协议变体。可用选项为：
+# * mpegts - 使用MPEG-TS段，具有最大兼容性。
+# * fmp4 - 使用分段MP4段，效率更高。
+# * lowLatency - 使用低延迟HLS。
+hlsVariant: lowLatency
+# 保留在服务器上的HLS段数。
+# 段允许在流中进行搜索。
+# 它们的数量不影响延迟。
+hlsSegmentCount: 7
+# 每个段的最小持续时间。
+# 播放器通常在播放流之前将3个段放入缓冲区。
+# 最终段持续时间也受IDR帧间隔的影响，
+# 因为服务器会更改持续时间以在每个段中包含至少一个IDR帧。
+hlsSegmentDuration: 1s
+# 每个部分的最小持续时间。
+# 播放器通常在播放流之前将3个部分放入缓冲区。
+# 在低延迟HLS中，部分用于替代段。
+# 部分持续时间受视频/音频样本之间距离的影响，
+# 并进行调整以生成具有相似持续时间的段。
+hlsPartDuration: 200ms
+# 每个段的最大大小。
+# 这可以防止RAM耗尽。
+hlsSegmentMaxSize: 50M
+# 保存段的目录，而不是将它们保存在RAM中。
+# 这会降低性能，因为从磁盘读取不如从RAM读取高效，
+# 但可以节省RAM。
+hlsDirectory: ''
+# 当没有
+# 读取器请求且经过此时间后，将关闭复用器。
+hlsMuxerCloseAfter: 60s
+
+###############################################
+# 全局设置 -> WebRTC服务器
+
+# 启用使用WebRTC协议发布和读取流。
+webrtc: yes
+# WebRTC HTTP监听器的地址。
+webrtcAddress: :8889
+# 在WebRTC服务器上启用TLS/HTTPS。
+webrtcEncryption: no
+# 服务器密钥的路径。
+# 可以通过以下命令生成：
+# openssl genrsa -out server.key 2048
+# openssl req -new -x509 -sha256 -key server.key -out server.crt -days 3650
+webrtcServerKey: server.key
+# 服务器证书的路径。
+webrtcServerCert: server.crt
+# 在每个HTTP响应中提供的Access-Control-Allow-Origin头的值。
+# 这允许从外部网站播放WebRTC流。
+webrtcAllowOrigin: '*'
+# 位于WebRTC服务器之前的代理的IP或CIDR列表。
+# 如果服务器收到来自这些条目之一的请求，则日志中的IP
+# 将从X-Forwarded-For头中获取。
+webrtcTrustedProxies: []
+# 本地UDP监听器的地址，将接收连接。
+# 使用空字符串禁用。
+webrtcLocalUDPAddress: :8189
+# 本地TCP监听器的地址，将接收连接。
+# 默认情况下禁用，因为TCP效率低于UDP，
+# 并且在网络拥塞时会引入渐进延迟。
+webrtcLocalTCPAddress: ''
+# WebRTC客户端需要知道服务器的IP。
+# 从接口收集IP并发送给客户端。
+webrtcIPsFromInterfaces: yes
+# 将其IP发送给客户端的接口列表。
+# 空值表示使用所有可用接口。
+webrtcIPsFromInterfacesList: []
+# 要发送给客户端的其他主机或IP列表。
+webrtcAdditionalHosts: []
+# ICE服务器。仅当客户端无法访问本地监听器时才需要。
+# STUN服务器允许获取和共享服务器的公共IP。
+# TURN/TURNS服务器强制所有流量通过它们。
+webrtcICEServers2: []
+  # - url: stun:stun.l.google.com:19302
+  # 如果用户是"AUTH_SECRET"，则身份验证基于密钥。
+  # 必须将密钥插入密码字段。
+  # username: ''
+  # password: ''
+  # clientOnly: false
+# 等待WebRTC握手完成的时间。
+webrtcHandshakeTimeout: 10s
+# 收集视频轨道的最大时间。
+webrtcTrackGatherTimeout: 2s
+# 收集STUN候选的最大时间。
+webrtcSTUNGatherTimeout: 5s
+
+###############################################
+# 全局设置 -> SRT服务器
+
+# 启用使用SRT协议发布和读取流。
+srt: yes
+# SRT监听器的地址。
+srtAddress: :8890
+
+###############################################
+# 默认路径设置
+
+# "pathDefaults"中的设置在任何地方都适用，
+# 除非它们在"paths"中被覆盖。
+pathDefaults:
+
+  ###############################################
+  # 默认路径设置 -> 通用
+
+  # 流的来源。可以是：
+  # * publisher -> 流由RTSP、RTMP、WebRTC或SRT客户端提供
+  # * rtsp://existing-url -> 流从另一个RTSP服务器/摄像机拉取
+  # * rtsps://existing-url -> 流从另一个RTSP服务器/摄像机通过RTSPS拉取
+  # * rtmp://existing-url -> 流从另一个RTMP服务器/摄像机拉取
+  # * rtmps://existing-url -> 流从另一个RTMP服务器/摄像机通过RTMPS拉取
+  # * http://existing-url/stream.m3u8 -> 流从另一个HLS服务器/摄像机拉取
+  # * https://existing-url/stream.m3u8 -> 流从另一个HLS服务器/摄像机通过HTTPS拉取
+  # * udp+mpegts://ip:port -> 流从MPEG-TS over UDP拉取，通过监听指定地址
+  # * unix+mpegts://socket -> 流从MPEG-TS over Unix socket拉取，通过使用socket
+  # * udp+rtp://ip:port -> 流从RTP over UDP拉取，通过监听指定地址
+  # * unix+rtp://socket -> 流从RTP over Unix socket拉取，通过使用socket
+  # * srt://existing-url -> 流从另一个SRT服务器/摄像机拉取
+  # * whep://existing-url -> 流从另一个WebRTC服务器/摄像机拉取
+  # * wheps://existing-url -> 流从另一个WebRTC服务器/摄像机通过HTTPS拉取
+  # * redirect -> 流由另一个路径或服务器提供
+  # * rpiCamera -> 流由树莓派摄像头提供
+  # 源字符串中可以使用以下变量：
+  # * $MTX_QUERY: 查询参数（由第一个读取器传递）
+  # * $G1, $G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  source: publisher
+  # 如果源是URL，并且源证书是自签名的
+  # 或无效，您可以提供证书的指纹以进行验证。可以通过运行以下命令获取：
+  # openssl s_client -connect source_ip:source_port </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
+  # openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+  sourceFingerprint:
+  # 如果源是URL，则仅当至少有一个读取器连接时才拉取，
+  # 以节省带宽。
+  sourceOnDemand: no
+  # 如果sourceOnDemand为"yes"，读取器将被挂起，直到源准备就绪
+  # 或直到经过此时间。
+  sourceOnDemandStartTimeout: 10s
+  # 如果sourceOnDemand为"yes"，当没有读取器连接且经过此时间后，
+  # 将关闭源。
+  sourceOnDemandCloseAfter: 10s
+  # 最大读取器数量。0表示无限制。
+  maxReaders: 0
+  # 从此路径读取所需的SRT加密密码。
+  srtReadPassphrase:
+  # 如果流不可用，则将读取器重定向到此路径。
+  # 可以是相对路径（即/otherstream）或绝对RTSP URL。
+  fallback:
+  # 路由RTSP和WebRTC帧的原始绝对时间戳，而不是替换它们。
+  useAbsoluteTimestamp: false
+
+  ###############################################
+  # 默认路径设置 -> 录制
+
+  # 将流录制到磁盘。
+  record: no
+  # 录制段的路径。
+  # 扩展名自动添加。
+  # 可用变量为 %path（路径名）、%Y %m %d（年、月、日）、
+  # %H %M %S（小时、分钟、秒）、%f（微秒）、%z（时区）、%s（unix时间戳）。
+  recordPath: ./recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  # 录制段的格式。
+  # 可用格式为"fmp4"（分段MP4）和"mpegts"（MPEG-TS）。
+  recordFormat: fmp4
+  # fMP4段是小MP4文件（部分）的连接，每部分具有此持续时间。
+  # MPEG-TS段是188字节数据包的连接，以该周期刷新到磁盘。
+  # 当发生系统故障时，最后一部分会丢失。
+  # 因此，部分持续时间等于RPO（恢复点目标）。
+  recordPartDuration: 1s
+  # 这可以防止RAM耗尽。
+  recordMaxPartSize: 50M
+  # 每个段的最小持续时间。
+  recordSegmentDuration: 1h
+  # 在此时间段后删除段。
+  # 设置为0s以禁用自动删除。
+  recordDeleteAfter: 1d
+
+  ###############################################
+  # 默认路径设置 -> 发布者源（当源为"publisher"时）
+
+  # 允许另一个客户端断开当前发布者并取而代之。
+  overridePublisher: yes
+  # 发布到此路径所需的SRT加密密码。
+  srtPublishPassphrase:
+
+  ###############################################
+  # 默认路径设置 -> RTSP源（当源为RTSP或RTSPS URL时）
+
+  # 用于拉取流的传输协议。可用值为"automatic"、"udp"、"multicast"、"tcp"。
+  rtspTransport: automatic
+  # 支持不提供服务器端口或使用随机服务器端口的源。这是一个安全问题
+  # 仅在与需要它的源交互时使用。
+  rtspAnyPort: no
+  # 发送到源的Range头，以便从指定偏移量开始流式传输。
+  # 可用值：
+  # * clock: 绝对时间
+  # * npt: 正常播放时间
+  # * smpte: 相对于录制开始的SMPTE时间戳
+  rtspRangeType:
+  # 可用值：
+  # * clock: UTC ISO 8601 组合日期和时间字符串，例如 20230812T120000Z
+  # * npt: 持续时间如"300ms"、"1.5m"或"2h45m"，有效时间单位为"ns"、"us"（或"µs"）、"ms"、"s"、"m"、"h"
+  # * smpte: 持续时间如"300ms"、"1.5m"或"2h45m"，有效时间单位为"ns"、"us"（或"µs"）、"ms"、"s"、"m"、"h"
+  rtspRangeStart:
+  # RTSP客户端的UDP缓冲区大小。
+  # 可以增加此值以缓解数据包丢失。
+  # 默认为操作系统的默认值。
+  rtspUDPReadBufferSize: 0
+
+  ###############################################
+  # 默认路径设置 -> MPEG-TS源（当源为MPEG-TS时）
+
+  # MPEG-TS客户端的UDP缓冲区大小。
+  # 可以增加此值以缓解数据包丢失。
+  # 默认为操作系统的默认值。
+  mpegtsUDPReadBufferSize: 0
+
+  ###############################################
+  # 默认路径设置 -> RTP源（当源为RTP时）
+
+  # RTP流的会话描述协议（SDP）。
+  rtpSDP:
+  # RTP客户端的UDP缓冲区大小。
+  # 可以增加此值以缓解数据包丢失。
+  # 默认为操作系统的默认值。
+  rtpUDPReadBufferSize: 0
+
+  ###############################################
+  # 默认路径设置 -> 重定向源（当源为"redirect"时）
+
+  # 客户端将被重定向到的路径。
+  # 可以是相对路径（即/otherstream）或绝对RTSP URL。
+  sourceRedirect:
+
+  ###############################################
+  # 默认路径设置 -> 树莓派摄像头源（当源为"rpiCamera"时）
+
+  # 摄像头ID。
+  rpiCameraCamID: 0
+  # 是否为次级流。
+  rpiCameraSecondary: false
+  # 帧宽度。
+  rpiCameraWidth: 1920
+  # 帧高度。
+  rpiCameraHeight: 1080
+  # 水平翻转。
+  rpiCameraHFlip: false
+  # 垂直翻转。
+  rpiCameraVFlip: false
+  # 亮度 [-1, 1]。
+  rpiCameraBrightness: 0
+  # 对比度 [0, 16]。
+  rpiCameraContrast: 1
+  # 饱和度 [0, 16]。
+  rpiCameraSaturation: 1
+  # 锐度 [0, 16]。
+  rpiCameraSharpness: 1
+  # 曝光模式。
+  # 值：normal, short, long, custom。
+  rpiCameraExposure: normal
+  # 自动白平衡模式。
+  # （auto, incandescent, tungsten, fluorescent, indoor, daylight, cloudy 或 custom）。
+  rpiCameraAWB: auto
+  # 自动白平衡固定增益。这可以替代rpiCameraAWB使用。
+  # 格式：[red,blue]。
+  rpiCameraAWBGains: [0, 0]
+  # 降噪操作模式（off, cdn_off, cdn_fast, cdn_hq）。
+  rpiCameraDenoise: "off"
+  # 固定快门速度，以微秒为单位。
+  rpiCameraShutter: 0
+  # AEC/AGC算法的测光模式（centre, spot, matrix 或 custom）。
+  rpiCameraMetering: centre
+  # 固定增益。
+  rpiCameraGain: 0
+  # 图像的EV补偿，范围[-10, 10]。
+  rpiCameraEV: 0
+  # 感兴趣区域，格式为x,y,width,height（全部标准化为0到1之间）。
+  rpiCameraROI:
+  # 是否在树莓派摄像头3上启用HDR。
+  rpiCameraHDR: false
+  # 调优文件。
+  rpiCameraTuningFile:
+  # 传感器模式，格式为[width]:[height]:[bit-depth]:[packing]
+  # bit-depth和packing是可选的。
+  rpiCameraMode:
+  # 每秒帧数。
+  rpiCameraFPS: 30
+  # 自动对焦模式（auto, manual 或 continuous）。
+  rpiCameraAfMode: continuous
+  # 自动对焦范围（normal, macro 或 full）。
+  rpiCameraAfRange: normal
+  # 自动对焦速度（normal 或 fast）。
+  rpiCameraAfSpeed: normal
+  # 镜头位置（仅用于手动对焦），将设置为聚焦到特定距离
+  # 由以下公式计算：d = 1 / value
+  # 示例：0将镜头移动到无穷远。
+  #       0.5将镜头移动到聚焦2米远的物体。
+  #       2将镜头移动到聚焦50厘米远的物体。
+  rpiCameraLensPosition: 0.0
+  # 自动对焦窗口，形式为x,y,width,height，其中坐标
+  # 作为整个图像比例给出。
+  rpiCameraAfWindow:
+  # 手动闪烁校正周期，以微秒为单位。
+  rpiCameraFlickerPeriod: 0
+  # 启用在每帧上打印文本。
+  rpiCameraTextOverlayEnable: false
+  # 打印在每帧上的文本。
+  # 格式与strftime()函数相同。
+  rpiCameraTextOverlay: '%Y-%m-%d %H:%M:%S - MediaMTX'
+  # 编解码器（auto, hardwareH264, softwareH264 或 mjpeg）。
+  # 当为"auto"且流为主流时，默认为hardwareH264（如果可用）或softwareH264。
+  # 当为"auto"且流为次级流时，默认为mjpeg。
+  rpiCameraCodec: auto
+  # IDR帧之间的周期（当编解码器为hardwareH264或softwareH264时）。
+  rpiCameraIDRPeriod: 60
+  # 比特率（当编解码器为hardwareH264或softwareH264时）。
+  rpiCameraBitrate: 5000000
+  # 硬件H264配置文件（baseline, main 或 high）（当编解码器为hardwareH264时）。
+  rpiCameraHardwareH264Profile: main
+  # 硬件H264级别（4.0, 4.1 或 4.2）（当编解码器为hardwareH264时）。
+  rpiCameraHardwareH264Level: '4.1'
+  # 软件H264配置文件（baseline, main 或 high）（当编解码器为softwareH264时）。
+  rpiCameraSoftwareH264Profile: baseline
+  # 软件H264级别（4.0, 4.1 或 4.2）（当编解码器为softwareH264时）。
+  rpiCameraSoftwareH264Level: '4.1'
+  # M-JPEG JPEG质量（当编解码器为mjpeg时）。
+  rpiCameraMJPEGQuality: 60
+
+  ###############################################
+  # 默认路径设置 -> 钩子
+
+  # 当此路径初始化时运行的命令。
+  # 这可以用于在服务器启动时发布流。
+  # 当程序关闭时，该命令将通过SIGINT终止。
+  # 可用的环境变量如下：
+  # * MTX_PATH: 路径名
+  # * RTSP_PORT: RTSP服务器端口
+  # * G1, G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  runOnInit:
+  # 如果命令退出则重新启动。
+  runOnInitRestart: no
+
+  # 当读取器请求此路径且尚无发布者时运行的命令。
+  # 这可以用于按需发布流。
+  # 当没有读取器时，该命令将通过SIGINT终止。
+  # 可用的环境变量如下：
+  # * MTX_PATH: 路径名
+  # * MTX_QUERY: 查询参数（由第一个读取器传递）
+  # * RTSP_PORT: RTSP服务器端口
+  # * G1, G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  runOnDemand:
+  # 如果命令退出则重新启动。
+  runOnDemandRestart: no
+  # 读取器将被挂起，直到runOnDemand命令开始发布
+  # 或直到经过此时间。
+  runOnDemandStartTimeout: 10s
+  # 当没有读取器连接且经过此时间后，
+  # 将关闭命令。
+  runOnDemandCloseAfter: 10s
+  # 当没有读取器时运行的命令。
+  # 环境变量与runOnDemand相同。
+  runOnUnDemand:
+
+  # 当流准备好被读取时运行的命令，无论它是
+  # 由客户端发布还是从服务器/摄像头拉取。
+  # 当流不再准备就绪时，该命令将通过SIGINT终止。
+  # 可用的环境变量如下：
+  # * MTX_PATH: 路径名
+  # * MTX_QUERY: 查询参数（由发布者传递）
+  # * MTX_SOURCE_TYPE: 源类型
+  # * MTX_SOURCE_ID: 源ID
+  # * RTSP_PORT: RTSP服务器端口
+  # * G1, G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  runOnReady:
+  # 如果命令退出则重新启动。
+  runOnReadyRestart: no
+  # 当流不再可用时运行的命令。
+  # 环境变量与runOnReady相同。
+  runOnNotReady:
+
+  # 当客户端开始读取时运行的命令。
+  # 当客户端停止读取时，该命令将通过SIGINT终止。
+  # 可用的环境变量如下：
+  # * MTX_PATH: 路径名
+  # * MTX_QUERY: 查询参数（由读取器传递）
+  # * MTX_READER_TYPE: 读取器类型
+  # * MTX_READER_ID: 读取器ID
+  # * RTSP_PORT: RTSP服务器端口
+  # * G1, G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  runOnRead:
+  # 如果命令退出则重新启动。
+  runOnReadRestart: no
+  # 当客户端停止读取时运行的命令。
+  # 环境变量与runOnRead相同。
+  runOnUnread:
+
+  # 当录制段创建时运行的命令。
+  # 可用的环境变量如下：
+  # * MTX_PATH: 路径名
+  # * MTX_SEGMENT_PATH: 段文件路径
+  # * RTSP_PORT: RTSP服务器端口
+  # * G1, G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  runOnRecordSegmentCreate:
+
+  # 当录制段完成时运行的命令。
+  # 可用的环境变量如下：
+  # * MTX_PATH: 路径名
+  # * MTX_SEGMENT_PATH: 段文件路径
+  # * MTX_SEGMENT_DURATION: 段持续时间
+  # * RTSP_PORT: RTSP服务器端口
+  # * G1, G2, ...: 正则表达式组，如果路径名是
+  #   正则表达式。
+  runOnRecordSegmentComplete:
+
+###############################################
+# 路径设置
+
+# "paths"中的设置适用于特定路径，映射键
+# 是路径的名称。
+# "pathDefaults"中的任何设置都可以在这里覆盖。
+# 可以通过使用波浪号作为前缀来使用正则表达式，
+# 例如"~^(test1|test2)$"将匹配"test1"和"test2"，
+# 例如"~^prefix"将匹配所有以"prefix"开头的路径。
+paths:
+  # 示例：
+  # my_camera:
+  #   source: rtsp://my_camera
+
+  # "all_others"路径下的设置适用于所有不匹配其他条目的路径。
+  all_others:
